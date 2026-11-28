@@ -10,7 +10,8 @@ import type { HostAgent, HostAgentContext, HostSessionEvent } from '../src/host/
 import { DEFAULT_SKILLS_CONFIG, type ResolvedSkillsConfig } from '../src/host/protocol.ts'
 import { SkillEvolution, type SkillEvolutionHost, type SkillsSourcePort } from '../src/host/skill-evolution.ts'
 import { SubagentStoppedError } from '../src/host/subagent-errors.ts'
-import { gradeCase, parseSkillDraft, parseSkillReview, renderSteps, skillDraftPrompt, skillExecutorPrompt, skillReviewPrompt, SKILL_REVIEW_PERSONA } from '../src/host/skill-review.ts'
+import { gradeCase, parseSkillDraft, parseSkillReview, renderSteps, skillDraftPrompt, skillExecutorPrompt, skillJudgePrompt, skillReviewPrompt, SKILL_JUDGE_PERSONA, SKILL_JUDGE_SCHEMA, SKILL_REVIEW_PERSONA } from '../src/host/skill-review.ts'
+import { assertDshOutputValue } from '../src/host/subagent-output-schema.ts'
 import { captureTurn, redact, sessionTitle, TrajectoryWindow, turnSkillUses } from '../src/host/skill-trajectory.ts'
 import { sessionLog } from './fixtures/session-log.ts'
 
@@ -98,10 +99,18 @@ describe('skill model answers', () => {
     expect(() => parseSkillDraft({ content: '  ' })).toThrow('no SKILL.md')
   })
 
-  it('passes a case only when every must check passes, weighing must checks twice', () => {
+  it('grades the verdict for each check by its position and passes only when every must check passes', () => {
     const entry = { id: 'c', skillName: 's', title: 't', prompt: 'p', checks: [{ id: 'a', text: 'A', must: true }, { id: 'b', text: 'B', must: false }], origin: { kind: 'manual' as const }, enabled: true, createdAt: '', updatedAt: '' }
-    expect(gradeCase(entry, { checks: [{ index: 1, pass: true, note: 'ok' }, { index: 2, pass: false, note: 'no' }], summary: 's' })).toMatchObject({ verdict: 'pass', score: 2 / 3 })
-    expect(gradeCase(entry, { checks: [{ index: 2, pass: true, note: 'ok' }] })).toMatchObject({ verdict: 'fail', score: 1 / 3, checks: [{ checkId: 'a', pass: false, note: 'not graded' }, { checkId: 'b', pass: true }] })
+    expect(gradeCase(entry, { checks: [{ pass: true, note: 'ok' }, { pass: false, note: 'no' }], summary: 's' })).toMatchObject({ verdict: 'pass', score: 2 / 3 })
+    expect(gradeCase(entry, { checks: [{ pass: true, note: 'ok' }], summary: 's' })).toMatchObject({ verdict: 'pass', score: 2 / 3, checks: [{ checkId: 'a', pass: true, note: 'ok' }, { checkId: 'b', pass: false, note: 'not graded' }] })
+    expect(gradeCase(entry, { checks: [{ index: '2', pass: false, note: 'no' }, { index: '1', pass: true, note: 'ok' }], summary: 's' })).toMatchObject({ verdict: 'fail', score: 1 / 3, checks: [{ checkId: 'a', pass: false, note: 'no' }, { checkId: 'b', pass: true, note: 'ok' }] })
+  })
+
+  it('accepts the judge verdicts reported for every check without an index field', () => {
+    expect(() => assertDshOutputValue(SKILL_JUDGE_SCHEMA, { checks: [{ pass: true, note: 'A holds' }, { pass: false, note: 'B fails' }], summary: 'One check fails.' })).not.toThrow()
+    expect(() => assertDshOutputValue(SKILL_JUDGE_SCHEMA, { checks: [{ index: 1, pass: true, note: 'A holds' }], summary: 'A holds.' })).not.toThrow()
+    expect(SKILL_JUDGE_PERSONA).toContain('in the order the checks are listed')
+    expect(skillJudgePrompt({ id: 'c', skillName: 's', title: 't', prompt: 'p', checks: [{ id: 'a', text: 'A', must: true }], origin: { kind: 'manual' }, enabled: true, createdAt: '', updatedAt: '' }, ['step'], 'answer')).toContain('1. [must] A')
   })
 })
 
@@ -1048,6 +1057,21 @@ describe('skill evolution in the Host', () => {
     const [draft] = await source.read<SkillDraft[]>('drafts', { skill: 'release-notes' })
     expect(draft!.runIds.includes(baseline.runId)).toBe(!picked)
     expect(host.skillTask.mock.calls.filter(([, label]) => label.startsWith('Mnemon skill eval'))).toHaveLength(picked ? 2 : 1)
+    skills.dispose()
+  })
+
+  it('grades a judged backtest whose verdicts carry no index by their check position', async () => {
+    await source.mutate('case-save', { case: { skillName: 'release-notes', title: 'Grouped notes', prompt: 'Write v2 notes', checks: [{ text: 'Grouped by component', must: true }, { text: 'Names the version', must: false }] } })
+    const { skills, host } = evolution([])
+    host.skillTask.mockImplementation(async (_parent: HostAgent, label: string) => label.startsWith('Mnemon skill eval')
+      ? { structured: { steps: ['read'], answer: 'notes' } }
+      : { structured: { checks: [{ pass: true, note: 'grouped' }, { pass: false, note: 'unnamed' }], summary: 'One check fails.' } })
+    const { runId } = await skills.backtest(source, undefined, { skillName: 'release-notes', target: { kind: 'current' } })
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.waitFor(async () => expect((await source.read<BacktestRun>('run', { id: runId })).status).toBe('completed'))
+    const [result, ...rest] = (await source.read<BacktestRun>('run', { id: runId })).results
+    expect(rest).toEqual([])
+    expect(result).toMatchObject({ fullyGraded: true, verdict: 'pass', score: 2 / 3, checks: [{ checkId: expect.any(String), pass: true, note: 'grouped' }, { checkId: expect.any(String), pass: false, note: 'unnamed' }] })
     skills.dispose()
   })
 

@@ -383,12 +383,12 @@ export function skillExecutorPrompt(entry: EvalCase, skill: { name: string; cont
 
 export const SKILL_JUDGE_PERSONA = `You grade one eval case of a DSH skill. You see the task, the checks that define a correct result, and what the agent did (its steps and its answer). Judge only against the checks: a check passes only when the steps or the answer clearly satisfy it; do not reward effort, intent or things the checks do not ask for, and do not fail a check for something it does not require. The run was a simulation without tools, so judge the stated actions and the answer, not whether commands really ran.
 
-Return one verdict per check, by its number, with a one-line note saying why (in the language of the task), and a one-sentence summary. Never delegate, and finish through the run-specific result tool exactly once.`
+Return one verdict per check, in the order the checks are listed, with a one-line note saying why (in the language of the task), and a one-sentence summary. Never delegate, and finish through the run-specific result tool exactly once.`
 
 export const SKILL_JUDGE_SCHEMA = {
   type: 'object',
   properties: {
-    checks: { type: 'array', items: { type: 'object', properties: { index: { type: 'integer' }, pass: { type: 'boolean' }, note: { type: 'string' } }, required: ['index', 'pass', 'note'] } },
+    checks: { type: 'array', items: { type: 'object', properties: { pass: { type: 'boolean' }, note: { type: 'string' } }, required: ['pass', 'note'] } },
     summary: { type: 'string' },
   },
   required: ['checks', 'summary'],
@@ -412,9 +412,9 @@ export function skillJudgePrompt(entry: EvalCase, steps: readonly string[], answ
 
 export function gradeCase(entry: EvalCase, judged: unknown): { verdict: 'pass' | 'fail'; score: number; checks: Array<{ checkId: string; pass: boolean; note: string }>; summary: string } {
   const input = record(judged)
-  const byIndex = new Map(list(input.checks).map(item => { const value = record(item); return [Number(value.index), { pass: value.pass === true, note: string(value.note) }] as const }))
+  const verdicts = list(input.checks).map(item => { const value = record(item); return { pass: value.pass === true, note: string(value.note) } })
   const checks = entry.checks.map((check, index) => {
-    const verdict = byIndex.get(index + 1)
+    const verdict = verdicts[index]
     return { checkId: check.id, pass: verdict?.pass === true, note: verdict?.note ?? 'not graded' }
   })
   const weight = (index: number) => entry.checks[index]!.must ? 2 : 1

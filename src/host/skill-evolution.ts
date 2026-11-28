@@ -641,9 +641,9 @@ export class SkillEvolution {
         signal.throwIfAborted()
         const judged = await this.host.skillTask(task, `Mnemon skill judge: ${entry.title}`.slice(0, 120), skillJudgePrompt(entry, executed.steps, executed.answer), SKILL_JUDGE_SCHEMA as unknown as Record<string, unknown>, SKILL_JUDGE_PERSONA, signal)
         const grade = gradeCase(entry, judged.structured)
-        const raw = judged.structured as { checks?: Array<{ index?: unknown; pass?: unknown }> } | null
+        const raw = judged.structured as { checks?: Array<{ pass?: unknown }> } | null
         const checks = Array.isArray(raw?.checks) ? raw.checks : []
-        const fullyGraded = checks.length === entry.checks.length && entry.checks.every((_check, index) => checks.filter(check => check?.index === index + 1 && typeof check.pass === 'boolean').length === 1)
+        const fullyGraded = checks.length === entry.checks.length && checks.every(check => typeof check?.pass === 'boolean')
         return { caseId: entry.id, fullyGraded, title: entry.title, verdict: grade.verdict, score: grade.score, checks: grade.checks, steps: executed.steps, answer: executed.answer, summary: grade.summary }
       } catch (error) {
         if (signal.aborted) throw error
