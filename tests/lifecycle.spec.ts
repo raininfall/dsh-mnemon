@@ -768,6 +768,26 @@ describe('Mnemon DSH lifecycle integration', () => {
     } finally { value.stop() }
   })
 
+  it('reviews a stored Session that never composed a Memory turn in this process', async () => {
+    const value = fixture(resolveConfig({ idleReview: { at: '00:00' } }))
+    try {
+      await expect(value.lifecycle.reviewStoredSession('session-1', new AbortController().signal, {}))
+        .resolves.toEqual({ outcome: 'reviewed' })
+      expect(value.coordinator.review).toHaveBeenCalledOnce()
+    } finally { value.stop() }
+  })
+
+  it('declines a stored review of a Session that composed a Strategy opting out of idle review', async () => {
+    const value = fixture(resolveConfig({ idleReview: { at: '00:00' } }), { strategyWorkflows: { 'default-three-tier': ['runtime-capacity'] } })
+    try {
+      await value.preStep([durableCandidate()], 1)
+      await value.turnStopping(1)
+      await expect(value.lifecycle.reviewSessionNow('session-1', new AbortController().signal))
+        .resolves.toEqual({ outcome: 'skipped', reason: 'blocked' })
+      expect(value.coordinator.review).not.toHaveBeenCalled()
+    } finally { value.stop() }
+  })
+
   it('declines an explicit review while write confirmation is required', async () => {
     const value = fixture(resolveConfig({ confirmWrites: true }))
     try {

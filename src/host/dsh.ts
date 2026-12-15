@@ -252,6 +252,8 @@ export interface HostSubagentProvider {
   inheritsParentContext?: boolean
   capabilities: { outputSchema: boolean; depthLimit: boolean; toolFilter?: boolean; persona?: boolean }
   prepareContinuable?: unknown
+  /** DSH 0.3 replaces `prepareContinuable` with this declaration on a local backend. */
+  continuable?: true
 }
 
 export interface HostSubagentStartRequest {

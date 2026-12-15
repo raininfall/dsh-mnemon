@@ -951,10 +951,12 @@ class MnemonAgentLifecycle {
     if (options.force !== true && this.lastHandledDueAt !== undefined && due <= this.lastHandledDueAt) {
       return { outcome: 'skipped', reason: 'handled' }
     }
-    if (!this.idleReviewAllowed(true)) return { outcome: 'skipped', reason: 'blocked' }
     const before = this.reviewCompletions
-    this.forcedReview = true
+    // A Session this process resumed never composed a Memory turn here, so only
+    // its configured strategy can decide admission; a composed verdict still governs.
+    this.forcedReview = this.composedTurn === undefined
     try {
+      if (!this.idleReviewAllowed(true)) return { outcome: 'skipped', reason: 'blocked' }
       await this.runIdleReview()
     } finally {
       this.forcedReview = false

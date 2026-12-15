@@ -222,6 +222,12 @@ describe('subagent startup and composition', () => {
       expect(childComposition(activations, undefined)).toBeUndefined()
     })
 
+    it('leaves the composition to Mnemon on a DSH 0.3 provider that only declares continuable', () => {
+      const activations = { startActivation: vi.fn() } as unknown as HostSubagentsService
+      expect(childComposition(activations, { capabilities: DSH_021_CAPABILITIES, continuable: true })).toBe('publication')
+      expect(childComposition({} as HostSubagentsService, { capabilities: DSH_021_CAPABILITIES, continuable: true })).toBeUndefined()
+    })
+
     it('composes before other plugins see the child', async () => {
       const host = composingHost()
 
