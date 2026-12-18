@@ -1161,7 +1161,8 @@ export class MnemonLifecycle {
     const sweepScope = typeof this.ctx.inject !== 'function' ? undefined : this.ctx.inject(['sessionQuery', 'workspaceRegistry'], () => startIdleSweep({
       at: () => this.config.idleReview.at,
       enabled: () => this.config.idleReview.enabled && this.config.idleReview.sweepEnabled,
-      maxPerRun: () => this.config.idleReview.sweepMaxPerRun,
+      parallel: () => this.config.idleReview.sweepParallel,
+      deadline: () => this.config.idleReview.sweepUntil,
       candidates: signal => this.idleSweepCandidates(signal),
       review: async (sessionId, signal) => (await this.reviewStoredSession(sessionId, signal)).outcome,
       onError: () => { this.counters.failures += 1 },

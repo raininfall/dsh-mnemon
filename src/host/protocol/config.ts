@@ -107,7 +107,8 @@ export const DEFAULT_IDLE_REVIEW = {
   maxContextChars: 24_000,
   maxTokens: 16_384,
   sweepEnabled: true,
-  sweepMaxPerRun: 10,
+  sweepParallel: 3,
+  sweepUntil: '06:00',
 } satisfies ResolvedIdleReviewConfig
 
 export interface ResolvedIdleReviewConfig {
@@ -125,8 +126,10 @@ export interface ResolvedIdleReviewConfig {
   maxTokens: number
   /** Review stored Sessions with no live agent at {@link at}, not only loaded ones. */
   sweepEnabled: boolean
-  /** Session cap for one sweep, so a backlog drains over several days. */
-  sweepMaxPerRun: number
+  /** Session reviews the daily sweep runs concurrently at most. */
+  sweepParallel: number
+  /** Local `HH:MM` after which the daily sweep starts no new review; crossed midnight counts as the next day. */
+  sweepUntil: string
 }
 
 export interface Config {

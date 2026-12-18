@@ -11,8 +11,10 @@ export interface IdleSweepHost {
   at(): string
   /** Whether the sweep may run at all. */
   enabled(): boolean
-  /** Maximum Sessions reviewed in one sweep; the rest wait for the next one. */
-  maxPerRun(): number
+  /** Maximum Session reviews running at the same time during one sweep. */
+  parallel(): number
+  /** Local `HH:MM` time after which no new review may start this sweep. */
+  deadline(): string
   /** Session ids eligible for review, longest-waiting first. */
   candidates(signal: AbortSignal): Promise<readonly string[]>
   /** Review one Session; concurrent runs must not overlap. */
@@ -25,21 +27,17 @@ export interface IdleSweepHost {
 
 /**
  * Result of one attempted Session review. `skipped` means the Session needed no
- * review at that moment (already handled by its own clock or not admitted), so it
- * does not spend the sweep batch.
+ * review at that moment, for example already handled by its own clock or not admitted.
  */
 export type IdleSweepReviewOutcome = 'reviewed' | 'skipped' | 'failed'
 
 /**
- * How many candidates one sweep may inspect per batch slot. A candidate costs a
- * Session resume even when the review turns out to be skipped, so the scan stops
- * after this multiple of the batch size instead of walking the whole backlog.
- */
-const IDLE_SWEEP_SCAN_FACTOR = 4
-
-/**
  * Run one sweep per day at {@link IdleSweepHost.at}; a start never runs a catch-up
- * sweep, so occurrences missed while the Host was down are not replayed.
+ * sweep, so occurrences missed while the Host was down are not replayed. One sweep
+ * runs at most {@link IdleSweepHost.parallel} reviews concurrently and stops launching
+ * new reviews once {@link IdleSweepHost.deadline} has passed, so a long backlog drains
+ * through the whole window instead of a fixed per-run count. Reviews already running
+ * when the deadline passes are awaited.
  * @param host - sweep settings, candidate source, and per-Session review.
  * @returns a disposer that cancels the pending timer and the running sweep.
  */
@@ -60,6 +58,14 @@ export function startIdleSweep(host: IdleSweepHost): () => void {
     timer.unref?.()
   }
 
+  const reviewOne = async (sessionId: string): Promise<void> => {
+    try {
+      await host.review(sessionId, controller.signal)
+    } catch (error) {
+      host.onError?.(error)
+    }
+  }
+
   const run = async (): Promise<void> => {
     if (stopped || controller.signal.aborted) return
     // A sweep longer than a day can still be running when the next tick arrives; one pass is enough.
@@ -71,25 +77,19 @@ export function startIdleSweep(host: IdleSweepHost): () => void {
     try {
       if (host.enabled()) {
         const candidates = await host.candidates(controller.signal)
-        const limit = Math.max(0, host.maxPerRun())
-        const scanLimit = limit * IDLE_SWEEP_SCAN_FACTOR
-        // A skipped Session must not spend the batch, otherwise the Sessions the
-        // per-agent clock already handled every night fill the batch and a long
-        // backlog never drains.
-        let budget = limit
-        let scanned = 0
+        const parallel = Math.max(1, host.parallel())
+        // A deadline at or before the sweep start belongs to the following day,
+        // so the launch window may cross midnight.
+        const deadline = nextOccurrence(host.deadline(), new Date(now())).getTime()
+        const inFlight = new Set<Promise<void>>()
         for (const sessionId of candidates) {
-          if (budget <= 0 || scanned >= scanLimit) break
-          if (stopped || controller.signal.aborted) return
-          scanned += 1
-          let outcome: IdleSweepReviewOutcome = 'failed'
-          try {
-            outcome = await host.review(sessionId, controller.signal)
-          } catch (error) {
-            host.onError?.(error)
-          }
-          if (outcome !== 'skipped') budget -= 1
+          if (stopped || controller.signal.aborted || now() >= deadline) break
+          if (inFlight.size >= parallel) await Promise.race(inFlight)
+          if (stopped || controller.signal.aborted || now() >= deadline) break
+          const task = reviewOne(sessionId).finally(() => { inFlight.delete(task) })
+          inFlight.add(task)
         }
+        while (inFlight.size > 0) await Promise.race(inFlight)
       }
     } catch (error) {
       host.onError?.(error)
