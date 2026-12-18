@@ -18,7 +18,6 @@ function harness(overrides: Partial<IdleSweepHost> = {}): Harness & { stop: () =
     candidates: async () => ['session-a', 'session-b', 'session-c'],
     review: async sessionId => { reviewed.push(sessionId); return 'reviewed' },
     onError: error => { errors.push(error) },
-    catchUpMs: 86_400_000,
     now: () => Date.now(),
     ...overrides,
   })

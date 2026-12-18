@@ -38,6 +38,7 @@ describe('review sidebar markers', () => {
     const value = fixture(resolveConfig({ idleReview: { at: '00:00' } }), { directory: mkdtempSync(join(directories, 'marker-run-')) })
     try {
       await completeDurableTurns(value)
+      await vi.advanceTimersByTimeAsync(120_000)
       expect(value.coordinator.review).toHaveBeenCalledTimes(1)
       expect(new ReviewMarkerStore(root).load()['session-1']).toMatchObject({ outcome: 'reviewed' })
     } finally { value.stop() }
@@ -51,6 +52,7 @@ describe('review sidebar markers', () => {
     const value = fixture(resolveConfig({ idleReview: { at: '00:00' } }), { directory: mkdtempSync(join(directories, 'marker-clear-')) })
     try {
       await completeDurableTurns(value)
+      await vi.advanceTimersByTimeAsync(120_000)
       expect(new ReviewMarkerStore(root).load()['session-1']).toMatchObject({ outcome: 'reviewed' })
       value.events.push({ type: 'user/message', seq: value.events.length, data: { ...userMessage('Next step') } })
       value.agentListeners.get('session/event')?.(value.agent.session, value.events.at(-1))
@@ -66,6 +68,7 @@ describe('review sidebar markers', () => {
     const value = fixture(resolveConfig({ idleReview: { at: '00:00' } }), { directory: mkdtempSync(join(directories, 'marker-inject-')) })
     try {
       await completeDurableTurns(value)
+      await vi.advanceTimersByTimeAsync(120_000)
       value.events.push({ type: 'user/message', seq: value.events.length, data: { ...createPluginMessage('Pinned memory', 'instructions') } })
       value.agentListeners.get('session/event')?.(value.agent.session, value.events.at(-1))
       expect(new ReviewMarkerStore(root).load()['session-1']).toMatchObject({ outcome: 'reviewed' })
@@ -81,6 +84,7 @@ describe('review sidebar markers', () => {
     vi.mocked(value.coordinator.review).mockRejectedValueOnce(new Error('TeamError: reviewer failed'))
     try {
       await completeDurableTurns(value)
+      await vi.advanceTimersByTimeAsync(120_000)
       expect(value.coordinator.review).toHaveBeenCalledTimes(1)
       expect(new ReviewMarkerStore(root).load()['session-1']).toBeUndefined()
     } finally { value.stop() }

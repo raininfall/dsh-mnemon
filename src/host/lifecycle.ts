@@ -755,14 +755,16 @@ class MnemonAgentLifecycle {
       this.clockStore = new ReviewClockStore(directory, this.agent.id)
       const state = this.clockStore.load()
       const now = new Date()
-      const due = previousOccurrence(this.config.idleReview.at, now).getTime()
       let handled = state.lastHandledDueAt ?? undefined
       if (handled === undefined) {
         handled = seedHandledOccurrence(this.config.idleReview.at, now, this.agent.session.header?.createdAt)
         this.clockStore.save({ lastHandledDueAt: handled })
       }
       this.lastHandledDueAt = handled
-      if (due > handled) this.pendingReviewDueAt = due
+      // A missed occurrence is never caught up in-process after a restart:
+      // review only runs when the daily timer fires. The seed below keeps the
+      // occurrence open so the daily sweep can still reach a Session this
+      // process has never reviewed.
     } catch (error) { this.warnClock(error) }
   }
 

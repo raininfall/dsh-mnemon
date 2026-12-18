@@ -19,14 +19,9 @@ export interface IdleSweepHost {
   review(sessionId: string, signal: AbortSignal): Promise<IdleSweepReviewOutcome>
   /** Report a sweep or per-Session failure without stopping later Sessions. */
   onError?(error: unknown): void
-  /** Delay after start before the catch-up sweep runs. */
-  catchUpMs?: number
   /** Injectable clock for tests. */
   now?(): number
 }
-
-/** Delay between process start and the catch-up sweep. */
-export const DEFAULT_IDLE_SWEEP_CATCHUP_MS = 60_000
 
 /**
  * Result of one attempted Session review. `skipped` means the Session needed no
@@ -43,7 +38,8 @@ export type IdleSweepReviewOutcome = 'reviewed' | 'skipped' | 'failed'
 const IDLE_SWEEP_SCAN_FACTOR = 4
 
 /**
- * Run one sweep immediately and then once per day at {@link IdleSweepHost.at}.
+ * Run one sweep per day at {@link IdleSweepHost.at}; a start never runs a catch-up
+ * sweep, so occurrences missed while the Host was down are not replayed.
  * @param host - sweep settings, candidate source, and per-Session review.
  * @returns a disposer that cancels the pending timer and the running sweep.
  */
@@ -66,7 +62,7 @@ export function startIdleSweep(host: IdleSweepHost): () => void {
 
   const run = async (): Promise<void> => {
     if (stopped || controller.signal.aborted) return
-    // A catch-up sweep and the daily tick can land together; one sweep is enough.
+    // A sweep longer than a day can still be running when the next tick arrives; one pass is enough.
     if (running) {
       arm()
       return
@@ -103,14 +99,11 @@ export function startIdleSweep(host: IdleSweepHost): () => void {
     }
   }
 
-  const catchUp = setTimeout(() => { void run() }, Math.max(0, host.catchUpMs ?? DEFAULT_IDLE_SWEEP_CATCHUP_MS))
-  catchUp.unref?.()
   arm()
 
   return () => {
     stopped = true
     controller.abort(new Error('idle sweep stopped'))
     if (timer !== undefined) clearTimeout(timer)
-    clearTimeout(catchUp)
   }
 }

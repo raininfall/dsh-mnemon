@@ -849,13 +849,14 @@ describe('Mnemon DSH lifecycle integration', () => {
     new ReviewClockStore(directory, 'session-1').save({ lastHandledDueAt: new Date(2026, 0, 1, 0, 0, 0).getTime() })
     const resumed = fixture(config, { directory })
     try {
-      expect(resumed.lifecycle.snapshot('session-1').current).toMatchObject({ idleReviewAttempts: 1, idleReviewPending: true, idleReviewWatermark: { state: 'ready', restoredAttempts: 1 } })
+      expect(resumed.lifecycle.snapshot('session-1').current).toMatchObject({ idleReviewAttempts: 1, idleReviewPending: false, idleReviewWatermark: { state: 'ready', restoredAttempts: 1 } })
       await vi.advanceTimersByTimeAsync(10_000)
       expect(resumed.coordinator.review).not.toHaveBeenCalled()
       await completeDurableTurns(resumed)
-      await vi.advanceTimersByTimeAsync(19_999)
+      await vi.advanceTimersByTimeAsync(15_000)
       expect(resumed.coordinator.review).not.toHaveBeenCalled()
-      await vi.advanceTimersByTimeAsync(1)
+      // The missed occurrence is never caught up; review waits for the next clock time.
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1_000)
       expect(resumed.coordinator.review).toHaveBeenCalledOnce()
       expect(resumed.lifecycle.snapshot('session-1').current?.idleReviewAttempts).toBe(2)
     } finally { resumed.stop() }
@@ -2259,7 +2260,7 @@ describe('daily review clock', () => {
     } finally { value.stop() }
   })
 
-  it('catches up the most recent missed occurrence once per session', async () => {
+  it('does not catch up a missed occurrence after a restart', async () => {
     const directory = mkdtempSync(join(directories, 'clock-catchup-'))
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 0, 2, 9, 0, 0))
@@ -2268,12 +2269,16 @@ describe('daily review clock', () => {
     try {
       await completeDurableTurns(value)
       await vi.advanceTimersByTimeAsync(1_000)
+      expect(value.coordinator.review).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(15 * 60 * 60 * 1_000 - 2_000)
+      expect(value.coordinator.review).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(2_000)
       expect(value.coordinator.review).toHaveBeenCalledTimes(1)
-      expect(new ReviewClockStore(directory, 'session-1').load().lastHandledDueAt).toBe(new Date(2026, 0, 2, 0, 0, 0).getTime())
+      expect(new ReviewClockStore(directory, 'session-1').load().lastHandledDueAt).toBe(new Date(2026, 0, 3, 0, 0, 0).getTime())
     } finally { value.stop() }
   })
 
-  it('seeds a fresh clock one occurrence back so a Session that already existed still reviews', async () => {
+  it('seeds a fresh clock one occurrence back but only reviews at the next occurrence', async () => {
     const directory = mkdtempSync(join(directories, 'clock-first-'))
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 0, 2, 9, 0, 0))
@@ -2285,8 +2290,12 @@ describe('daily review clock', () => {
       expect(new ReviewClockStore(directory, 'session-1').load().lastHandledDueAt).toBe(new Date(2026, 0, 1, 0, 0, 0).getTime())
       await completeDurableTurns(value)
       await vi.advanceTimersByTimeAsync(1_000)
+      expect(value.coordinator.review).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(15 * 60 * 60 * 1_000 - 3_000)
+      expect(value.coordinator.review).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(2_000)
       expect(value.coordinator.review).toHaveBeenCalledTimes(1)
-      expect(new ReviewClockStore(directory, 'session-1').load().lastHandledDueAt).toBe(new Date(2026, 0, 2, 0, 0, 0).getTime())
+      expect(new ReviewClockStore(directory, 'session-1').load().lastHandledDueAt).toBe(new Date(2026, 0, 3, 0, 0, 0).getTime())
     } finally { value.stop() }
   })
 

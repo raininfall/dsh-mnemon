@@ -26,7 +26,7 @@ export function previousOccurrence(value: string, now: Date): Date {
 /**
  * Returns the occurrence one day before the most recent one at or before now.
  * A Session that already existed at the most recent occurrence seeds to this
- * instant, so it still treats that occurrence as unhandled and reviews it once.
+ * instant, so the daily sweep still treats that occurrence as unhandled.
  */
 export function dayBeforeOccurrence(value: string, now: Date): Date {
   const time = parseClockTime(value)
@@ -38,8 +38,9 @@ export function dayBeforeOccurrence(value: string, now: Date): Date {
  * Seeds the handled occurrence for a Session that has no stored clock position.
  * A Session created after the most recent occurrence starts with it handled and
  * waits for the next one; a Session that already existed seeds one occurrence
- * back so its first eligible turn catches up the occurrence it missed. A missing
- * creation time keeps that catch-up, since the Session's age is unknown.
+ * back so the daily sweep can still reach the occurrence it missed. A missing
+ * creation time keeps that seed, since the Session's age is unknown. Restarted
+ * sessions never replay a missed occurrence in-process; only the daily timer runs.
  *
  * @param value - Daily local wall-clock time in HH:MM.
  * @param now - Current Host local time.
